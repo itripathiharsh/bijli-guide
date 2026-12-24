@@ -11,7 +11,7 @@ Android app: `node android/build.mjs` makes BijliGuide.apk and version.json (`--
 New version, so that phones show "Update available":
 1. Raise versionCode and versionName in android/AndroidManifest.xml and write what is new in android/notes.json, in both languages.
 2. Run `node --test` and `node android/build.mjs`.
-3. `gh release create v1.2 BijliGuide.apk version.json --title "1.2"` (the name is v + versionName).
+3. `gh release create v1.3 BijliGuide.apk version.json --title "Bijli Guide 1.3"` (the name is v + versionName).
 
 | File | What it does |
 |---|---|

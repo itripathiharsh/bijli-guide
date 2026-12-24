@@ -23,7 +23,7 @@ public class Update {
   Update(Main m) { this.m = m; now = this; String b = ""; try (InputStream i = m.getAssets().open("feed.txt")) { b = new String(all(i, 500), StandardCharsets.UTF_8).trim(); } catch (IOException e) { } base = b; }
 
   static byte[] all(InputStream i, int max) throws IOException { ByteArrayOutputStream o = new ByteArrayOutputStream(); byte[] b = new byte[8192]; int n; while ((n = i.read(b)) > 0) { o.write(b, 0, n); if (o.size() > max) throw new IOException("too big"); } return o.toByteArray(); }
-  static HttpURLConnection open(String u) throws IOException { HttpURLConnection c = (HttpURLConnection) new URL(u).openConnection(); c.setConnectTimeout(12000); c.setReadTimeout(20000); c.setUseCaches(false); if (c.getResponseCode() != 200) { c.disconnect(); throw new IOException("no file"); } return c; }
+  static HttpURLConnection open(String u) throws IOException { HttpURLConnection c = (HttpURLConnection) new URL(u).openConnection(); c.setConnectTimeout(4000) /* per address: GitHub has four, and one may not answer */; c.setReadTimeout(20000); c.setUseCaches(false); if (c.getResponseCode() != 200) { c.disconnect(); throw new IOException("no file"); } return c; }
   void tell(String what, Object x) { String a = x instanceof String ? JSONObject.quote((String) x) : String.valueOf(x); m.runOnUiThread(() -> m.web.evaluateJavascript("window.bijliUpdate&&bijliUpdate('" + what + "'," + a + ")", null)); }
 
   void check() {

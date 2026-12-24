@@ -1,4 +1,4 @@
 {
-  "en": ["The whole app is now in English and Hindi. Change the language at the top of the screen.", "The app tells you when a new version is available."],
-  "hi": ["पूरा ऐप अब अंग्रेज़ी और हिन्दी में है। भाषा स्क्रीन के ऊपर से बदलें।", "नया वर्ज़न आने पर ऐप ख़ुद बताएगा।"]
+  "en": ["The app now finds new versions faster on slow or partly blocked internet connections."],
+  "hi": ["धीमे या आंशिक रूप से रुके हुए इंटरनेट पर भी ऐप अब नया वर्ज़न जल्दी ढूँढ लेता है।"]
 }
