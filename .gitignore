@@ -1,0 +1,10 @@
+# signing key: never share
+*.jks
+*.keystore
+# made by android/build.mjs, attached to releases
+*.apk
+*.idsig
+version.json
+android/build/
+node_modules/
+.claude/
