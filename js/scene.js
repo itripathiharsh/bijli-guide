@@ -28,7 +28,7 @@ export class View3D {
     if ((first || this.wide) && this.rooms) this.overview(true); else this.draw();
   }
   photo(url) {
-    if (!this.tex.has(url)) { const t = new T.TextureLoader().load(url, () => this.draw()); t.colorSpace = T.SRGBColorSpace; t.anisotropy = 8; this.tex.set(url, new T.MeshBasicMaterial({ map: t, toneMapped: false })); }
+    if (!this.tex.has(url)) { const t = new T.TextureLoader().load(url, () => this.draw()); t.colorSpace = T.SRGBColorSpace; t.anisotropy = 8; this.tex.set(url, new T.MeshBasicMaterial({ map: t, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 })); }
     return this.tex.get(url);
   }
   // plans: planned rooms { view, points, runs, transit, guests, entry }. house: draw them all at their place on the plan.
@@ -49,7 +49,7 @@ export class View3D {
     const { room } = q, { L, W, H } = room, wet = room.type === 'bathroom' || room.type === 'balcony', G = q.g = new T.Group(), T0 = q.thick = house ? .075 : .13; G.position.set(q.X, 0, q.Z); this.root.add(G);
     const plane = (mat, y, up) => { const g = new T.PlaneGeometry(L, W), uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * L / .6, uv.getY(i) * W / .6); const m = new T.Mesh(g, mat); m.rotation.x = up ? -Math.PI / 2 : Math.PI / 2; m.position.set(L / 2, y, W / 2); m.receiveShadow = true; G.add(m); };
     plane(wet ? M.wet : M.floor, 0, true); if (!house && room.type !== 'balcony') plane(M.ceiling, H, false);
-    const slab = box(G, L + T0 * 2, .1, W + T0 * 2, M.cut, L / 2, -.052, W / 2); slab.castShadow = false;
+    const slab = box(G, L + T0 * 2, .1, W + T0 * 2, M.slab, L / 2, -.056, W / 2); slab.castShadow = false;
     q.walls = [0, 1, 2, 3].map(w => this.wall(q, w));
     const on = (w, u, v, parent = q.walls[w]) => { const g = new T.Group(); g.position.set(...toWorld(room, w, u, v)); g.rotation.y = ROT[w]; parent.add(g); return g; };
     for (const m of room.marks) {
@@ -128,8 +128,13 @@ export class View3D {
     if (jump || document.hidden || matchMedia('(prefers-reduced-motion:reduce)').matches) return at(1);
     const step = n => { const k = Math.min(1, Math.max(0, (n - t) / 700)); at(k * k * (3 - 2 * k)); if (k < 1) this.fly = requestAnimationFrame(step); }; this.fly = requestAnimationFrame(step);
   }
+  // Depth is measured only over the part that is in view. Phones with a coarse depth buffer otherwise mix up surfaces that lie close together.
+  range() {
+    const b = this.box, c = this.cam.position; if (!b) return; const gap = (v, a, z) => Math.max(a - v, 0, v - z), d = Math.hypot(gap(c.x, b.x0 - .6, b.x1 + .6), gap(c.y, -.4, b.H + .6), gap(c.z, b.z0 - .6, b.z1 + .6));
+    this.cam.near = Math.max(.06, d * .55); this.cam.far = d + Math.hypot(b.x1 - b.x0 + 1.2, b.z1 - b.z0 + 1.2, b.H + 1) + 1; this.cam.updateProjectionMatrix();
+  }
   draw() {
-    if (!this.rooms || !this.w) return; const c = this.cam.position;
+    if (!this.rooms || !this.w) return; const c = this.cam.position; this.range();
     for (const q of this.rooms) { q.seen = [c.z > q.Z, c.x < q.X + q.room.L, c.z < q.Z + q.room.W, c.x > q.X]; q.walls.forEach((g, i) => { g.visible = q.seen[i]; }); }
     this.gl.render(this.scene, this.cam);
     const shown = [], used = [], v = new T.Vector3(), list = [...this.tags.children], rank = b => (b.tagName === 'B' ? 3 : b.classList.contains('sel') ? 2 : b.classList.contains('room') ? 1 : 0);

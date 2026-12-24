@@ -19,7 +19,8 @@ const tile = (base, vein, px) => paint(512, (x, y) => { const e = Math.min(x, y,
 const std = o => new T.MeshStandardMaterial({ roughness: .6, ...o });
 export const M = {
   wall: std({ color: 0xece8df, roughness: .93, bumpMap: paint(512, (x, y) => grey(120 + n40(x, y) * 60 + n120(x, y) * 60), false), bumpScale: .6 }),
-  cut: std({ color: 0x3b3d40, roughness: .9 }), ceiling: std({ color: 0xf6f5f1, roughness: .95 }),
+  cut: std({ color: 0x3b3d40, roughness: .9 }), slab: std({ color: 0x3b3d40, roughness: .9, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 8 }),       // always behind the floor, also on phones that measure depth coarsely
+  ceiling: std({ color: 0xf6f5f1, roughness: .95 }),
   floor: std({ map: tile([226, 219, 207], [196, 186, 171], .004), roughness: .22 }),
   wet: std({ map: tile([204, 208, 208], [176, 183, 185], .007), roughness: .35 }),
   oak: std({ map: wood([150, 105, 68], [106, 70, 43]), roughness: .5 }), teak: std({ map: wood([112, 72, 45], [70, 42, 26]), roughness: .42 }), lam: std({ map: wood([190, 172, 148], [160, 140, 115]), roughness: .45 }),
