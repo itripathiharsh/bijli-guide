@@ -3,6 +3,9 @@ import { tr, two, lazy, dot, named } from './lang.js';
 // Plan positions are metres: x to the right, z down the page. A room's x,z is its inner top-left corner.
 import * as C from './core.js';
 import { inside, cleanPlot } from './shape.js';
+import { pipesOf } from './pipe.js';
+import * as Site from './site.js';
+import { cleanQuote } from './bill.js';
 const { ROOMS, WALLS, STD, OUTSIDE, SMALL, wallLen, toS, fromS, perimeter, runHeight, route, onWalls, segLen, mergeSegs, isWay, isHole } = C;
 export const GAP = .15;                    // wall between two rooms, plaster included
 const NEAR = .35, r3 = x => Math.round(x * 1000) / 1000, clamp = (x, a, b) => Math.min(b, Math.max(a, x));
@@ -157,11 +160,11 @@ export const SHARE = { light: .7, socket: .4, ac: 1, first: 1, rest: .4 };
 export const MAINS = [[32, 10], [40, 10], [50, 16], [63, 25], [80, 35], [100, 50]], CAP = { ...C.CAPACITY, 10: 42, 16: 57, 25: 71, 35: 91, 50: 120 };
 const OHM = .0225;                         // warm copper, ohm x sq mm / m
 export const dropOf = (watt, len, wire) => 2 * OHM * len * (watt / 230) / wire / 230 * 100;
-const whatIn = pts => [[tr("lights", "लाइट"), ['light', 'mirror']], [tr("fans", "पंखे"), ['fan']], [tr("exhaust", "एग्ज़ॉस्ट"), ['exhaust', 'chimney']], [tr("sockets", "सॉकेट"), ['sock6', 'bedsock', 'tv', 'wifi', 'ro', 'outsock']]].filter(([, k]) => pts.some(p => k.includes(p.key))).map(([t]) => t).join(', ') || tr("switches", "स्विच");
-const isLight = k => ['fan', 'light', 'mirror', 'exhaust', 'bell', 'sw2'].includes(k);
+const whatIn = pts => [[tr("lights", "लाइट"), ['light', 'mirror', 'panel', 'spot', 'hang', 'strip', 'foot', 'gate']], [tr("fans", "पंखे"), ['fan']], [tr("exhaust", "एग्ज़ॉस्ट"), ['exhaust', 'chimney']], [tr("sockets", "सॉकेट"), ['sock6', 'bedsock', 'tv', 'wifi', 'ro', 'outsock', 'ap', 'level']], [tr("alarms", "अलार्म"), ['smoke', 'gas']], [tr("camera", "कैमरा"), ['cam']]].filter(([, k]) => pts.some(p => k.includes(p.key))).map(([t]) => t).join(', ') || tr("switches", "स्विच");
+const isLight = k => ['fan', 'light', 'mirror', 'exhaust', 'bell', 'sw2', 'panel', 'spot', 'hang', 'strip', 'foot', 'gate', 'smoke', 'gas', 'cam'].includes(k);
 
 function makeCircuits(h, order, P, std) {
-  const list = [], light = new Map(), W = (v, p) => C.wattOf(v, p.key), tot = (v, a) => a.reduce((t, p) => t + W(v, p), 0), count = a => a.filter(p => p.key !== 'sw2').length;
+  const list = [], light = new Map(), W = (v, p) => C.wattsOf(v, p), tot = (v, a) => a.reduce((t, p) => t + W(v, p), 0), count = a => a.filter(p => p.key !== 'sw2').length;
   const start = (v, kind, pts, name, key) => { const c = { kind, name, floor: v.floor, room: v.id, rooms: [v.id], pts: pts.map(p => ({ room: v.id, id: p.id })), watt: tot(v, pts), n: count(pts), wire: std[key].wire, mcb: std[key].mcb, key }; list.push(c); return c; };
   const ranked = [...order].sort((a, b) => SMALL.includes(a.type) - SMALL.includes(b.type));
   for (const v of ranked) {
@@ -202,7 +205,7 @@ export function supply(h, list) {
   // Lights and heavy items on different RCCBs, so one fault never makes the whole house dark.
   for (const c of list) c.rccb = phase === 3 ? c.phase + 1 : c.kind === 'light' || c.kind === 'socket' ? 1 : 2;
   const rccb = new Set(list.map(c => c.rccb)).size;
-  return { watt, demand, amps: worst, phase, load, mcb, wire, over: worst > 100, rccb, rccbAmp: [25, 40, 63, 80, 100].find(a => a >= mcb) || 100, ways: [4, 6, 8, 12, 16, 20, 24, 32, 36, 48].find(n => n >= list.length + Math.max(2, Math.ceil(list.length * .2))) || 48 };
+  return { watt, demand, amps: worst, phase, load, mcb, wire, over: worst > 100, rccb, rccbAmp: [25, 40, 63, 80, 100].find(a => a >= mcb) || 100, ways: [4, 6, 8, 12, 16, 20, 24, 32, 36, 48].find(n => n >= list.length + (h.kit?.spd ? 2 : 0) + Math.max(2, Math.ceil(list.length * .2))) || 48 };
 }
 
 /* ---------- the plan ---------- */
@@ -212,6 +215,7 @@ function plotNotes(h, rooms, V, notes) {
   if (h.plot) { const via = v => V.get(v.parent)?.type, baths = [...V.values()].filter(v => v.type === 'bathroom'); for (const v of V.values()) { const t = via(v); if ((v.type === 'kitchen' && t === 'bedroom') || (v.type === 'bedroom' && ['bedroom', 'kitchen'].includes(t))) notes.push({ level: 'warn', room: v.id, text: tr("This room is reached through {0}. Select \"Try another layout\" or move the room.", "इस कमरे का रास्ता {0} से होकर है। \"दूसरा नक्शा देखें\" चुनें या कमरा खिसकाएँ।", V.get(v.parent).title) }); } if (baths.length > 1 && baths.every(v => via(v) === 'bedroom')) notes.push({ level: 'warn', room: baths[0].id, text: tr("Every bathroom opens from a bedroom. Open one from the living room or passage for guests.", "हर बाथरूम किसी बेडरूम के अंदर खुलता है। मेहमानों के लिए एक बाथरूम हॉल या गलियारे से खोलें।") }); }
   for (const v of V.values()) for (const m of v.raw.marks) if (C.isItem(m)) { const t = C.itemProblem(v, m); if (t) notes.push({ level: 'warn', room: v.id, mark: m.id, text: `${C.MARKS[m.type].label}: ${t}${dot()}` }); }
 }
+const sumOf = p => p.reduce((t, l) => t + l.length + GAP, 0);
 export function planHouse(h, rooms, std) {
   const { V, walls, links, start, depth, notes } = views(h, rooms); plotNotes(h, rooms, V, notes);
   const order = [...V.values()], P = new Map(), issues = [...notes], boxes = [];
@@ -270,22 +274,46 @@ export function planHouse(h, rooms, std) {
       }
     }
   }
+  /* the main line: meter outside -> main box; and a riser from floor to floor. Laid like every other line, so it is drawn, measured and checked. */
+  const back = l => ({ ...l, wallSegs: C.reverse(l.wallSegs) });
+  let service = null; const gate0 = order.find(v => v.floor === 0 && v.mainDoor), b0 = boxes.find(b => b.floor === 0);
+  if (gate0 && b0?.spot && reach.get(gate0.id)) {
+    const d = gate0.marks.find(m => m.id === gate0.mainDoor), r = reach.get(gate0.id), y = runHeight(gate0), mid = d.x + d.w / 2;
+    const free = (w, u) => gate0.outer[w].some(([a, b]) => u > a + .2 && u < b - .2) && !gate0.marks.some(m => m.wall === w && isHole(m) && u > m.x - .3 && u < m.x + m.w + .3), at = [];
+    for (let w = 0; w < 4; w++) for (let u = .25; u < wallLen(gate0, w) - .2; u += .1) if (free(w, u)) at.push({ wall: w, u: r3(u), far: w === d.wall ? Math.abs(u - mid) : 9 + Math.abs(w - d.wall) });
+    for (const s of at.sort((p, q) => p.far - q.far).slice(0, 12)) { const l = leg(gate0, { wall: s.wall, u: s.u, v: y }, r.entry); if (!l) continue; const legs = [l, ...[...r.path].reverse().map(back)]; service = { id: 'SUP', meter: { room: gate0.id, wall: s.wall, u: s.u, v: 1.5, y }, legs, len: sumOf(legs) + (y - 1.5) + GAP }; break; }
+  }
+  if (gate0 && b0?.spot && !service) issues.push({ level: 'error', room: gate0.id, text: tr("No route found from the electricity meter to the main DB. Free some outside wall near the main door.", "मीटर से मेन DB तक रास्ता नहीं मिला। मुख्य दरवाज़े के पास बाहरी दीवार पर थोड़ी जगह खाली करें।") });
+  // A riser goes up where a wall of the upper floor stands on a wall of the lower one; in the staircase when possible.
+  const riser = (lo, hi) => {
+    const list = [], dry = v => !['bathroom', 'balcony'].includes(v.type), S = (v, a) => toS(v, a.wall, a.u), gap = (v, a, b) => { const d = Math.abs(S(v, a) - S(v, b)); return Math.min(d, perimeter(v) - d); }, clear = (v, w, u) => !v.marks.some(m => m.wall === w && (isHole(m) || m.type === 'shower') && u > m.x - .1 && u < m.x + m.w + .1);
+    for (const a of order) if (a.floor === lo.floor && dry(a) && reach.get(a.id)) for (const b of order) if (b.floor === hi.floor && dry(b) && reach.get(b.id)) for (let w = 0; w < 4; w++) for (let u = .15; u < wallLen(a, w) - .1; u += .2) {
+      const p = C.toWorld(a, w, u, 0), x = p[0] + a.x - b.x, z = p[2] + a.z - b.z;
+      for (let wb = 0; wb < 4; wb++) { const t = C.toWall(b, wb, x, z); if (Math.abs(t.off) > .17 || t.u < .12 || t.u > wallLen(b, wb) - .12 || !clear(b, wb, t.u)) continue; const from = { wall: w, u: r3(u), v: r3(a.H - .02) }, to = { wall: wb, u: r3(t.u), v: .06 }, ra = reach.get(a.id), rb = reach.get(b.id); list.push({ a, b, from, to, cost: ra.cost + rb.cost + gap(a, ra.entry, from) + gap(b, rb.entry, to) - (a.type === 'stairs' && b.type === 'stairs' ? 3 : 0) }); }
+    }
+    for (const c of list.sort((p, q) => p.cost - q.cost).slice(0, 10)) { const ra = reach.get(c.a.id), rb = reach.get(c.b.id), up = leg(c.a, ra.entry, c.from), on = leg(c.b, c.to, rb.entry); if (up && on) return { a: c.a.id, b: c.b.id, from: c.from, to: c.to, legs: [...ra.path, up, on, ...[...rb.path].reverse().map(back)] }; }
+    return null;
+  };
+  let below = [];
+  for (let i = 1; i < boxes.length; i++) { const lo = boxes[i - 1], hi = boxes[i]; if (!lo.spot || !hi.spot || !below) continue; const u = hi.floor === lo.floor + 1 ? riser(lo, hi) : null; if (!u) { below = null; issues.push({ level: 'warn', room: hi.room, text: tr("No wall of {0} stands on a wall of the floor below. A separate shaft is required for the main cable.", "{0} की कोई दीवार नीचे वाली मंज़िल की दीवार पर नहीं है। मुख्य केबल के लिए अलग शाफ़्ट चाहिए।", floorName(hi.floor)) }); continue; } hi.riser = u; hi.line = [...below, ...u.legs]; below = hi.line; }
   const lay = (l, c, from) => { const t = P.get(l.room).transit, had = t.find(q => q.key === l.key && q.from === from); if (had) had.circuits.push(c); else t.push({ ...l, from, circuits: [c] }); };
-  const sum = p => p.reduce((t, l) => t + l.length + GAP, 0), feeds = new Map(), stuck = (v, id, text) => issues.push({ level: 'error', room: v.id, id, text, follows: true });
+  if (service) service.legs.forEach(l => lay(l, 'SUP', 'supply')); for (const b of boxes) if (b.line) b.line.forEach(l => lay(l, 'F' + b.floor, 'supply'));
+  const sum = sumOf, trunks = new Map(), feeds = new Map(), stuck = (v, id, text) => issues.push({ level: 'error', room: v.id, id, text, follows: true });
   for (const v of order) {
     const q = P.get(v.id), r = reach.get(v.id), board = q.points.find(p => p.id === 'board' && p.placed), cs = circuits.filter(c => c.pts.some(p => p.room === v.id && STD[c.key].feed === 'main' && c.key === 'board'));
     q.entry = r?.entry || null; q.via = r ? [...r.path.map(l => l.room), v.id] : []; q.up = v.type === 'stairs' && order.some(o => o.floor === v.floor + 1); if (!r) { if (boxes.find(b => b.floor === v.floor)?.spot && order.filter(o => o.floor === v.floor).length > 1) stuck(v, null, tr("No conduit route found from the main DB to this room.", "मेन DB से इस कमरे तक पाइप का रास्ता नहीं बना।")); }
     const at = { entry: q.entry }, up = v.loop && V.get(v.loop), upBoard = up && P.get(up.id).points.find(p => p.id === 'board' && p.placed), gate = v.link && doors.find(d => d.link === v.link);
-    let feed = r ? sum(r.path) : 0, tail = 0;
+    let feed = r ? sum(r.path) : 0, tail = 0, trunk = r ? r.path : [], out = [];
     if (board?.host) {
       const p = V.get(board.host.room), spot = { wall: board.host.wall, u: board.host.u, v: board.v }, from = up ? upBoard : reach.get(p.id)?.entry, a = from && leg(p, from, spot), z = gate && leg(p, spot, gate[p.id]);
-      if (a && z) { at.board = gate[v.id]; tail = z.length + GAP; feed = (up ? 0 : sum(reach.get(p.id).path)) + a.length; if (!up) for (const c of cs) reach.get(p.id).path.forEach(l => lay(l, c.id, 'main')); for (const c of cs.length ? cs : [circuits[0]]) lay(a, c.id, up ? 'board' : 'main'); lay(z, cs[0]?.id, 'board'); }
+      if (a && z) { at.board = gate[v.id]; tail = z.length + GAP; feed = (up ? 0 : sum(reach.get(p.id).path)) + a.length; trunk = [...(up ? [] : reach.get(p.id).path), a]; out = [z]; if (!up) for (const c of cs) reach.get(p.id).path.forEach(l => lay(l, c.id, 'main')); for (const c of cs.length ? cs : [circuits[0]]) lay(a, c.id, up ? 'board' : 'main'); lay(z, cs[0]?.id, 'board'); }
       else stuck(v, 'board', tr("No wire route found to the switchboard outside.", "बाहर के बोर्ड तक तार का रास्ता नहीं मिला।"));
-    } else if (up && gate && upBoard) { const a = leg(up, upBoard.host ? gate[up.id] : upBoard, gate[up.id]); if (a) { at.feed = gate[v.id]; feed = a.length + GAP; lay(a, cs[0]?.id, 'board'); } }
+    } else if (up && gate && upBoard) { const a = leg(up, upBoard.host ? gate[up.id] : upBoard, gate[up.id]); if (a) { at.feed = gate[v.id]; feed = a.length + GAP; trunk = [a]; lay(a, cs[0]?.id, 'board'); } }
     else if (r) for (const c of cs) r.path.forEach(l => lay(l, c.id, 'main'));
     if (r) for (const c of circuits.filter(c => c.key !== 'board' && c.room === v.id)) r.path.forEach(l => lay(l, c.id, 'main'));
     const { runs, failed } = q.points.length ? C.makeRuns(v, q.points, std, at) : { runs: [], failed: [] };
     q.runs = runs; const own = runs.find(g => g.id === 'board'); if (tail) runs.forEach(g => { if (g.from === 'board') g.extra = tail; });
+    trunks.set(v.id, { board: board?.host || !own ? trunk : [...trunk, { room: v.id, wallSegs: own.wallSegs }], out, main: r ? r.path : [], loop: up ? up.id : null });
     feeds.set(v.id, { board: feed + (board?.host ? 0 : own?.length || 0), main: r ? sum(r.path) : 0 });
     q.materials = C.materials(v, q.points, runs, std);
     q.issues = [...C.findIssues(v, q.points, std, failed), ...C.wallWarnings(v, [...runs, ...q.transit])];
@@ -304,35 +332,54 @@ export function planHouse(h, rooms, std) {
   const world = b => { const v = V.get(b.room), q = C.toWorld(v, b.spot.wall, b.spot.u, b.spot.v); return [q[0] + v.x, q[2] + v.z, q[1]]; };
   for (const b of boxes) { b.name = boxes.length > 1 ? tr("Main DB, {0}", "मेन DB, {0}", floorName(b.floor)) : tr("Main DB", "मेन DB"); b.circuits = circuits.filter(c => c.floor === b.floor); if (!b.spot) issues.push({ level: 'error', room: b.room, id: 'db', text: tr("No suitable position found for the main DB.", "मेन DB के लिए सही जगह नहीं मिली।") }); }
   const total = supply(h, circuits);
-  for (const b of boxes.slice(1)) if (b.spot && boxes[0].spot && b.circuits.length) { const p = world(boxes[0]), q = world(b), w = running(b.circuits), [mcb, wire] = pickMain((total.phase === 3 ? Math.max(...[0, 1, 2].map(i => running(b.circuits.filter(c => c.phase === i)))) : w) / 230); b.sub = { mcb, wire, len: Math.abs(p[0] - q[0]) + Math.abs(p[1] - q[1]) + (b.floor - boxes[0].floor) * 3.15 + q[2], watt: w }; }
+  for (const b of boxes.slice(1)) if (b.spot && boxes[0].spot && b.circuits.length) { const p = world(boxes[0]), q = world(b), w = running(b.circuits), [mcb, wire] = pickMain((total.phase === 3 ? Math.max(...[0, 1, 2].map(i => running(b.circuits.filter(c => c.phase === i)))) : w) / 230); b.sub = { mcb, wire, len: b.line ? sumOf(b.line) : Math.abs(p[0] - q[0]) + Math.abs(p[1] - q[1]) + (b.floor - boxes[0].floor) * 3.15 + q[2], watt: w }; }
+  if (service) { service.mcb = total.mcb; service.wire = total.wire; service.drop = dropOf(total.phase === 3 ? total.amps * 230 : total.demand, service.len, total.wire); }
   if (total.over) issues.push({ level: 'error', room: boxes[0].room, text: tr("The load of the house exceeds 100A. Consult the electricity company.", "घर का लोड 100A से ज़्यादा है। बिजली कंपनी से बात करें।") });
   for (const v of order) for (const i of P.get(v.id).issues) issues.push({ ...i, room: v.id });
-  return { rooms: P, V, circuits, boxes, supply: total, issues, notes, links, start, materials: houseMaterials(P, circuits, boxes, total, std) };
+  let pipes, goods;                       // worked out only when a page asks for them
+  return { rooms: P, V, circuits, boxes, service, trunks, supply: total, issues, notes, links, start, kit: h.kit || {}, get pipes() { return pipes ??= pipesOf(this); }, get materials() { return goods ??= houseMaterials(this, feeds); } };
 }
-function houseMaterials(P, circuits, boxes, total, std) {
-  const wire = {}, items = {}, mcb = {}, put = (k, len, cores = 3) => { wire[k] = (wire[k] || 0) + (len * 1.1 + .3) * cores; }; let pipe = 0;
-  for (const c of circuits) { put(c.wire, c.len); mcb[c.mcb] = (mcb[c.mcb] || 0) + 1; }
-  for (const b of boxes) if (b.sub) { put(b.sub.wire, b.sub.len, total.phase === 3 ? 5 : 3); pipe += b.sub.len; }
+// One circuit as it is walked: from the meter or the main box, through the walls, to each of its points. Every line: pieces { room, pts: [[x, y, z]] in that room, d: metres walked before it }.
+export function flow(plan, id, only = null) {
+  const V = plan.V, lines = [], piece = (room, segs, ceil) => { const v = V.get(room), pts = []; for (const s of segs) { if (!pts.length) pts.push(C.toWorld(v, s.wall, s.u0, s.v0)); pts.push(C.toWorld(v, s.wall, s.u1, s.v1)); } if (ceil) pts.push([ceil[1][0], v.H - .02, ceil[1][1]]); return { room, pts }; };
+  const add = (legs, d = 0, to = null, from = null) => { const out = []; for (const l of legs) { const p = piece(l.room, l.wallSegs, l.ceil); if (p.pts.length < 2) continue; p.d = d; for (let i = 1; i < p.pts.length; i++) d += Math.hypot(...p.pts[i].map((x, k) => x - p.pts[i - 1][k])); out.push(p); } if (out.length) lines.push({ to, from, pieces: out }); return d; };
+  if (id === 'SUP') { if (plan.service) add(plan.service.legs, 0, 'db', 'meter'); return lines; }
+  const b = plan.boxes.find(o => 'F' + o.floor === id); if (b) { if (b.line) add(b.line, 0, 'db', 'db'); return lines; }
+  const c = plan.circuits.find(o => o.id === id); if (!c) return lines; const run = (room, k) => plan.rooms.get(room).runs.find(g => g.id === k);
+  if (c.key !== 'board') { for (const p of c.pts) { const g = run(p.room, p.id); if (g && (!only || only === p.id)) add([...plan.trunks.get(c.room).main, { room: p.room, ...g }], 0, p, 'db'); } return lines; }
+  const at = new Map(), reachBoard = room => { if (at.has(room)) return at.get(room); const t = plan.trunks.get(room), d = add(t.board, t.loop && t.loop !== room && c.rooms.includes(t.loop) ? reachBoard(t.loop) : 0, { room, id: 'board' }, t.loop ? { room: t.loop, id: 'board' } : 'db'); at.set(room, d); return d; };
+  for (const room of c.rooms) reachBoard(room);
+  if (only !== 'board') for (const p of c.pts) { const g = run(p.room, p.id); if (g && (!only || only === p.id)) add([...plan.trunks.get(p.room).out, { room: p.room, ...g }], at.get(p.room), p, { room: p.room, id: 'board' }); }
+  return lines;
+}
+// Things chosen for the house as a whole. They need no point in a room, only material and a place in the main box.
+export const KIT = lazy({ spd: { label: two("Surge protection (SPD)", "सर्ज प्रोटेक्शन (SPD)"), goods: two("Surge protection device (SPD)", "सर्ज प्रोटेक्शन डिवाइस (SPD)") }, solar: { label: two("Solar panel provision", "सोलर पैनल की तैयारी"), goods: two("Spare conduit from the roof to the main DB, m", "छत से मेन DB तक खाली पाइप, मीटर") } });
+function houseMaterials(plan, feeds) {
+  const { rooms: P, circuits, boxes, supply: total, service, kit } = plan;
+  const wire = {}, items = {}, mcb = {}, put = (k, len, cores = 3) => { wire[k] = (wire[k] || 0) + (len * 1.1 + .3) * cores; }; let solar = 0;
+  for (const c of circuits) { put(c.wire, c.len); for (const id of c.rooms) if (id !== c.room && c.key === 'board') put(c.wire, feeds.get(id).board); if (c.key !== 'board' && c.pts.length > 1) { const runs = c.pts.map(p => P.get(p.room).runs.find(g => g.id === p.id)).filter(Boolean), all = mergeSegs(runs.flatMap(g => g.wallSegs)).reduce((t, s) => t + Math.abs(s.u1 - s.u0) + Math.abs(s.v1 - s.v0), 0); put(c.wire, Math.max(0, all - Math.max(0, ...runs.map(g => g.length)))); } mcb[c.mcb] = (mcb[c.mcb] || 0) + 1; }
+  for (const b of boxes) if (b.sub) { put(b.sub.wire, b.sub.len, total.phase === 3 ? 5 : 3); }
+  if (service) { put(total.wire, service.len, total.phase === 3 ? 5 : 3); items[tr("Electricity meter box", "बिजली मीटर का बॉक्स")] = 1; items[tr("Earthing electrode", "अर्थिंग इलेक्ट्रोड")] = 1; }
+  if (kit.spd) items[KIT.spd.goods] = boxes.length; if (kit.solar) items[KIT.solar.goods] = solar = Math.ceil(Math.max(0, ...boxes.map(b => b.floor)) * 3.2 + 3.2 + 6);
   for (const q of P.values()) {
     const inner = q.runs.filter(g => g.from === 'board'); for (const g of inner) put(g.wire, g.length + (g.extra || 0));
-    pipe += mergeSegs(inner.flatMap(g => g.wallSegs)).reduce((t, s) => t + Math.abs(s.u1 - s.u0) + Math.abs(s.v1 - s.v0), 0) + inner.reduce((t, g) => t + (g.ceil ? Math.hypot(g.ceil[0][0] - g.ceil[1][0], g.ceil[0][1] - g.ceil[1][1]) : 0), 0);
-    pipe += q.runs.filter(g => g.from === 'main').reduce((t, g) => t + g.length, 0) + q.transit.reduce((t, l) => t + l.length * Math.ceil(l.circuits.length / PER_PIPE), 0);
-    for (const p of q.points) if (p.placed && p.key !== 'db') items[STD[p.key].label] = (items[STD[p.key].label] || 0) + 1;
+    for (const p of q.points) if (p.placed && p.key !== 'db') items[C.goodsName(p)] = (items[C.goodsName(p)] || 0) + 1;
   }
-  return { wire: Object.fromEntries(Object.entries(wire).map(([k, v]) => [k, Math.ceil(v)])), pipe: Math.ceil(pipe * 1.1), items, mcb };
+  return { wire: Object.fromEntries(Object.entries(wire).map(([k, v]) => [k, Math.ceil(v)])), pipe: plan.pipes.total, pipes: plan.pipes.by, items, mcb, solar };
 }
-export const PER_PIPE = 2;                 // main lines sharing one pipe
 
 /* ---------- final checks and sign-off for the house ---------- */
 export const TESTS = lazy({ band: two("Main switch off, and a tester confirms there is no supply on the circuits", "मेन स्विच बंद करके टेस्टर से जाँचा कि सर्किट में करंट नहीं है"), cont: two("Every wire is continuous from end to end (continuity test)", "हर तार एक सिरे से दूसरे सिरे तक जुड़ा है (कंटिन्यूटी टेस्ट)"), insul: two("Phase, neutral and earth are not in contact (insulation test)", "फ़ेज़, न्यूट्रल और अर्थ आपस में नहीं मिल रहे (इंसुलेशन टेस्ट)"), earth: two("The earth pit is installed and every socket is earthed", "अर्थ पिट लगा है और हर सॉकेट में अर्थ आ रहा है"), polar: two("Every socket has the phase on the right, and its switch breaks the phase", "हर सॉकेट में फ़ेज़ दाईं तरफ़ है और स्विच फ़ेज़ पर है"), rccb: two("Pressing the RCCB test button cut the supply at once", "RCCB का टेस्ट बटन दबाने पर बिजली तुरंत बंद हुई"), label: two("Every MCB in the main DB is labelled", "मेन DB के हर MCB पर नाम लिखा है") });
 // The yes for the whole house covers exactly this set of lines and values.
 export function houseStamp(plan, std) {
-  const t = JSON.stringify([plan.circuits.map(c => [c.id, c.watt, c.wire, c.mcb, Math.round(c.len * 10), c.phase]), plan.supply.mcb, plan.supply.phase, plan.boxes.map(b => [b.room, b.spot?.wall, b.spot?.u]), std]); let a = 5381; for (let i = 0; i < t.length; i++) a = (a * 33 ^ t.charCodeAt(i)) >>> 0; return a.toString(36) + '-' + t.length;
+  const t = JSON.stringify([plan.circuits.map(c => [c.id, c.watt, c.wire, c.mcb, Math.round(c.len * 10), c.phase]), plan.supply.mcb, plan.supply.phase, plan.boxes.map(b => [b.room, b.spot?.wall, b.spot?.u]), Object.fromEntries(Object.entries(std).filter(([k]) => !STD[k].more || [...plan.rooms.values()].some(q => q.points.some(p => p.key === k))))]); let a = 5381; for (let i = 0; i < t.length; i++) a = (a * 33 ^ t.charCodeAt(i)) >>> 0; return a.toString(36) + '-' + t.length;
 }
 export function houseProgress(h, plan, std, raws) {
   const rows = [...plan.rooms.values()].map(q => ({ id: q.view.id, title: q.view.title, floor: q.view.floor, ...C.progress(raws.get(q.view.id), q, std) })), errors = plan.issues.filter(i => i.level === 'error'), tests = Object.keys(TESTS).filter(k => !h.tests?.[k]);
   const done = rows.reduce((t, r) => t + r.done, 0), total = rows.reduce((t, r) => t + r.total, 0), open = rows.filter(r => !r.signed), reasons = [];
   if (errors.length) reasons.push(tr("Errors to correct: {0}", "ठीक करने वाली ग़लतियाँ: {0}", errors.length));
+  const bad = Site.readings(h, plan).bad, news = (h.notes || []).filter(n => !n.ok).length;
+  if (bad.length) reasons.push(tr("Readings out of limit: {0}", "सीमा से बाहर रीडिंग: {0}", bad.map(r => r.label).join(', '))); if (news) reasons.push(tr("Site changes to review: {0}", "साइट के बदलाव देखने बाकी: {0}", news));
   if (open.length) reasons.push(tr("Plastering approval pending: {0}", "प्लास्टर की मंज़ूरी बाकी: {0}", open.map(r => r.title).join(', ')));
   if (tests.length) reasons.push(tr("Final tests remaining: {0}", "बाकी अंतिम जाँच: {0}", tests.length));
   return { rows, done, total, errors, tests, reasons, ready: rows.length > 0 && !reasons.length, signed: rows.length > 0 && !reasons.length && !!h.signed && h.signed === houseStamp(plan, std) };
@@ -343,29 +390,29 @@ const m = (type, wall, x, o) => ({ type, wall, x, ...o });
 export const TEMPLATES = lazy({
   bhk1: { label: two("1 BHK", "1 BHK"), rooms: [
     ['bedroom', '', 0, 0, 3.6, 3.3, [m('door', 2, .2), m('window', 0, 1.2), m('bed', 3, .8), m('wardrobe', 1, .3)]],
-    ['kitchen', '', 3.75, 0, 2.6, 3.3, [m('door', 2, 1.6, { hinge: 'right' }), m('window', 0, .7), m('counter', 1, 0, { w: 3.3 }), m('sink', 1, .05), m('hob', 1, 2.55), m('fridge', 3, .3)]],
+    ['kitchen', '', 3.75, 0, 2.6, 3.3, [m('door', 2, 1.6, { hinge: 'right' }), m('window', 0, .7), m('counter', 1, 0, { w: 3.3 }), m('sink', 1, .05), m('hob', 1, 2.55), m('fridge', 3, 2.6)]],
     ['hall', '', 0, 3.45, 5, 3.6, [m('door', 2, 1.2), m('window', 3, 1.2), m('tv', 1, 2.2), m('sofa', 3, .8, { x: .8 })]],
-    ['bathroom', '', 5.15, 3.45, 1.6, 2.1, [m('door', 3, 1), m('shower', 1, .05), m('sink', 2, .2), m('window', 1, 1.3, { w: .5, h: .5, y: 1.9 })]]] },
+    ['bathroom', '', 5.15, 3.45, 1.6, 2.1, [m('door', 3, 1), m('shower', 1, .05), m('sink', 2, .2), m('wc', 2, 1.2), m('window', 1, 1.3, { w: .5, h: .5, y: 1.9 })]]] },
   bhk2: { label: two("2 BHK", "2 BHK"), rooms: [
     ['hall', '', 0, 3.55, 5.35, 4.4, [m('door', 2, .6), m('window', 3, 1.6), m('tv', 0, 1), m('sofa', 2, 2.4)]],
-    ['kitchen', '', 5.5, 3.55, 3.6, 2.4, [m('door', 3, 1.2, { hinge: 'right' }), m('window', 1, .9, { y: 1.1, h: 1 }), m('counter', 0, 0, { w: 3.6 }), m('sink', 0, 2.95), m('hob', 0, .1), m('fridge', 2, 2.8)]],
+    ['kitchen', '', 5.5, 3.55, 3.6, 2.4, [m('door', 3, 1.2, { hinge: 'right' }), m('window', 1, .9, { y: 1.1, h: 1 }), m('counter', 0, .6, { w: 3 }), m('sink', 0, 2.95), m('hob', 0, .65), m('fridge', 2, 2.8)]],
     ['bedroom', two("Bedroom 1", "बेडरूम 1"), 0, 0, 3.6, 3.4, [m('window', 3, 1), m('bed', 0, 1.5), m('wardrobe', 2, 1)]],
     ['bedroom', two("Bedroom 2", "बेडरूम 2"), 5.5, 0, 3.6, 3.4, [m('window', 1, 1.1), m('bed', 0, .9), m('wardrobe', 2, .3), m('desk', 1, 2.2, { x: 0, w: .9 })]],
     ['passage', '', 3.75, 2.35, 1.6, 1.05, [m('door', 3, .08, { w: .85 }), m('door', 1, .1, { w: .85 }), m('arch', 2, .25)]],
-    ['bathroom', two("Attached bathroom", "अटैच्ड बाथरूम"), 3.75, 0, 1.6, 2.2, [m('door', 3, .1, { w: .75 }), m('shower', 2, .1), m('sink', 1, .2, { w: .5 }), m('window', 0, 1, { w: .5, h: .5, y: 1.9 })]],
-    ['bathroom', two("Common bathroom", "कॉमन बाथरूम"), 5.5, 6.1, 1.6, 1.85, [m('door', 3, .9, { w: .75 }), m('shower', 0, .65), m('sink', 1, 1.2, { w: .5 }), m('window', 2, .2, { w: .5, h: .5, y: 1.9 })]],
+    ['bathroom', two("Attached bathroom", "अटैच्ड बाथरूम"), 3.75, 0, 1.6, 2.2, [m('door', 3, .1, { w: .75 }), m('shower', 2, .1), m('sink', 1, .2, { w: .5 }), m('wc', 0, 0), m('window', 0, 1, { w: .5, h: .5, y: 1.9 })]],
+    ['bathroom', two("Common bathroom", "कॉमन बाथरूम"), 5.5, 6.1, 1.6, 1.85, [m('door', 3, .9, { w: .75 }), m('shower', 0, .65), m('sink', 1, 1.2, { w: .5 }), m('wc', 3, 0), m('window', 2, .2, { w: .5, h: .5, y: 1.9 })]],
     ['balcony', two("Utility balcony", "यूटिलिटी बालकनी"), 7.25, 6.1, 1.85, 1.85, [m('door', 0, .1, { w: .75 }), m('washer', 3, .5)]]] },
   duplex: { label: two("Two-floor house", "दो मंज़िला घर"), rooms: [
-    ['hall', '', 0, 0, 5.6, 4.2, [m('door', 0, .5), m('window', 3, 1.4), m('tv', 0, 3), m('sofa', 3, .2, { x: .2, y: 0, h: .8, w: 1.1 })]],
-    ['kitchen', '', 5.75, 0, 3, 2.6, [m('door', 3, 1.4, { hinge: 'right' }), m('window', 1, .8, { y: 1.1, h: 1 }), m('counter', 0, 0, { w: 3 }), m('sink', 0, 2.38), m('hob', 0, .05), m('fridge', 2, .3)]],
-    ['bathroom', two("Ground floor bathroom", "नीचे का बाथरूम"), 5.75, 2.75, 3, 1.45, [m('door', 3, .1, { w: .75 }), m('shower', 2, .7), m('sink', 0, .9, { w: .5 }), m('window', 1, .2, { w: .5, h: .5, y: 1.9 })]],
+    ['hall', '', 0, 0, 5.6, 4.2, [m('door', 0, .5), m('window', 3, 1.4), m('tv', 0, 3), m('sofa', 2, 1.8)]],
+    ['kitchen', '', 5.75, 0, 3, 2.6, [m('door', 3, 1.4, { hinge: 'right' }), m('window', 1, .8, { y: 1.1, h: 1 }), m('counter', 0, .6, { w: 2.4 }), m('sink', 0, 2.38), m('hob', 0, .65), m('fridge', 2, .3)]],
+    ['bathroom', two("Ground floor bathroom", "नीचे का बाथरूम"), 5.75, 2.75, 3, 1.45, [m('door', 3, .1, { w: .75 }), m('shower', 2, .7), m('sink', 0, .9, { w: .5 }), m('wc', 0, 2.6), m('window', 1, .2, { w: .5, h: .5, y: 1.9 })]],
     ['bedroom', two("Ground floor bedroom", "नीचे का बेडरूम"), 4.15, 4.35, 4.6, 3.2, [m('door', 0, .2), m('window', 1, 1), m('bed', 2, 1.4), m('wardrobe', 3, .4)]],
     ['stairs', two("Staircase", "सीढ़ी"), 0, 4.35, 4, 2.1, [m('arch', 0, .4)]],
     ['stairs', two("Upper staircase", "ऊपर की सीढ़ी"), 0, 4.35, 4, 2.1, [m('arch', 0, 2.6)], 1],
     ['passage', '', 0, 3.15, 5.6, 1.05, [], 1],
     ['bedroom', two("Upper bedroom 1", "ऊपर का बेडरूम 1"), 0, 0, 4.3, 3, [m('door', 2, .3), m('window', 0, 1.4), m('bed', 3, .7), m('wardrobe', 1, .2)], 1],
-    ['bedroom', two("Upper bedroom 2", "ऊपर का बेडरूम 2"), 4.45, 0, 4.3, 3, [m('door', 2, 3.25, { hinge: 'right' }), m('window', 0, 1.4), m('bed', 1, .7), m('wardrobe', 3, .2)], 1],
-    ['bathroom', two("Upper bathroom", "ऊपर का बाथरूम"), 4.15, 4.35, 2, 2.1, [m('door', 0, .15, { w: .75 }), m('shower', 2, .1), m('sink', 1, .3, { w: .5 }), m('window', 2, 1.2, { w: .5, h: .5, y: 1.9 })], 1],
+    ['bedroom', two("Upper bedroom 2", "ऊपर का बेडरूम 2"), 4.45, 0, 4.3, 3, [m('door', 2, 3.25, { hinge: 'right' }), m('window', 0, 1.4), m('bed', 1, .7), m('wardrobe', 3, 1.5)], 1],
+    ['bathroom', two("Upper bathroom", "ऊपर का बाथरूम"), 4.15, 4.35, 2, 2.1, [m('door', 0, .15, { w: .75 }), m('shower', 2, .1), m('sink', 1, .3, { w: .5 }), m('wc', 2, 1.6), m('window', 2, 1.2, { w: .5, h: .5, y: 1.9 })], 1],
     ['balcony', two("Balcony", "बालकनी"), 5.75, 3.15, 3, 1.05, [m('door', 3, .08, { w: .85 })], 1]] },
 });
 export function fromTemplate(k) {
@@ -374,15 +421,17 @@ export function fromTemplate(k) {
 }
 export const SIZE = { bedroom: [3.6, 3.3], kitchen: [3, 2.4], bathroom: [1.6, 2.1], hall: [5, 4], dining: [3.3, 3], study: [3, 3], passage: [3, 1.1], stairs: [4, 2.1], balcony: [3, 1.2], store: [1.8, 1.8], pooja: [1.6, 1.6] };
 // step: how far the owner has come (0 plot, 1 rooms, 2 plan, 3 3D, 4 appliances, 5 suggestions, 6 wiring agreed)
-export const newHouse = (o = {}) => ({ id: C.newId(), name: '', order: [], step: 6, plot: null, want: [], apart: [], floors: 1, seed: 1, phase: 0, inverter: false, box: {}, tests: {}, signed: null, ...o });
+export const newHouse = (o = {}) => ({ id: C.newId(), name: '', order: [], step: 6, plot: null, want: [], apart: [], floors: 1, seed: 1, phase: 0, inverter: false, kit: {}, no: {}, box: {}, tests: {}, slab: {}, notes: [], read: {}, quote: null, signed: null, ...o });
 export function cleanHouse(x) {
   if (!x || typeof x !== 'object') return null;
   const id = s => String(s ?? '').replace(/[^\w-]/g, '').slice(0, 40), h = newHouse({ id: id(x.id) || C.newId(), name: String(x.name ?? '').slice(0, 60), phase: [1, 3].includes(+x.phase) ? +x.phase : 0, inverter: x.inverter === true });
+  for (const k in KIT) if (x.kit?.[k] === true) h.kit[k] = true; for (const k of Object.keys(x.no || {}).slice(0, 60)) if (x.no[k] === true && /^\w{1,20}$/.test(k)) h.no[k] = true;
   h.plot = cleanPlot(x.plot); const int = (v, a, b, d) => (Number.isFinite(+v) && v !== null ? clamp(Math.round(+v), a, b) : d); h.step = int(x.step, 0, 6, 6); h.floors = int(x.floors, 1, 4, 1); h.seed = int(x.seed, 1, 1e6, 1);
   if (Array.isArray(x.want)) h.want = x.want.slice(0, 40).filter(w => w && Object.hasOwn(ROOMS, w.type)).map(w => ({ id: id(w.id) || C.newId(), type: w.type, name: String(w.name ?? '').slice(0, 60), L: clamp(+w.L || 3, .8, 15), W: clamp(+w.W || 3, .8, 15), floor: int(w.floor, 0, 3, 0), near: id(w.near) }));
   if (Array.isArray(x.apart)) h.apart = x.apart.slice(0, 200).filter(p => typeof p === 'string' && /^\w+\|\w+$/.test(p));
   if (Array.isArray(x.order)) h.order = [...new Set(x.order.slice(0, 60).map(id).filter(Boolean))];
   for (const f of [0, 1, 2, 3]) if (x.box?.[f]) h.box[f] = id(x.box[f]);
   for (const k in TESTS) if (x.tests?.[k] === true) h.tests[k] = true;
+  Site.clean(x, h); h.quote = cleanQuote(x.quote);
   h.signed = typeof x.signed === 'string' ? x.signed.slice(0, 40) : null; return h;
 }

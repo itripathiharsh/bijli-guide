@@ -13,7 +13,7 @@ export const LOOK = {
   shower: ['the bathing area: shower head, mixer, bucket tap', [.3, 2.2], [.5, 2.6]], pillar: ['a concrete column that stands out from the wall, floor to ceiling', [.12, 1], [1.8, 5]],
   damp: ['damp: water stains, peeling paint, white salt marks', [.15, 5], [.1, 3.5]], oldboard: ['an existing switch board with switches, or an existing MCB box', [.06, .7], [.05, .8]],
   oldsock: ['an existing separate power socket', [.05, .4], [.05, .3]], oldpoint: ['an existing wall light, light holder, fan regulator, bell or small wire outlet high on the wall', [.03, 1.5], [.02, .6]],
-  wc: ['a toilet seat', [.3, .8], [.35, 1.2]], micro: ['a microwave or oven on the platform', [.35, .8], [.2, .6]], dtable: ['a dining table', [.7, 3], [.6, 1]], cooler: ['a room air cooler', [.4, 1.1], [.6, 1.8]],
+  wc: ['a toilet seat', [.3, .8], [.35, 1.2]], micro: ['a microwave on the platform', [.35, .8], [.2, .6]], otg: ['an OTG or toaster oven with a glass door that opens downwards, on the platform', [.35, .8], [.2, .6]], tub: ['a bathtub', [.6, 2], [.35, .8]], dtable: ['a dining table', [.7, 3], [.6, 1]], cooler: ['a room air cooler', [.4, 1.1], [.6, 1.8]],
   mandir: ['a home temple or prayer cabinet', [.3, 2.2], [.4, 2.4]], motor: ['a water pump motor near the floor', [.2, .8], [.15, .7]],
   oldheavy: ['an existing AC indoor unit, geyser, or their 16A/20A power point', [.05, 1.3], [.05, .9]],
 };
@@ -29,7 +29,7 @@ export function readCorners(a) {
   return C.goodCorners(corners) ? { ok: true, corners, unsure: [0, 1, 2, 3].filter(i => seen[i] !== true).length, why } : { ok: false, corners: null, unsure: 4, why };
 }
 export function askItems(v, wall) {
-  const types = C.marksFor(v.type), len = C.wallLen(v, wall), beyond = (v.sides?.[wall] || []).map(s => s.name), exp = v.marks.filter(m => m.wall === wall && m.link).map(m => `${LOOK[m.type][0].split(',')[0]} around x ${Math.round(m.x / len * 100)} to ${Math.round((m.x + m.w) / len * 100)}`);
+  const types = C.marksFor(v.type).filter(t => LOOK[t]), len = C.wallLen(v, wall), beyond = (v.sides?.[wall] || []).map(s => s.name), exp = v.marks.filter(m => m.wall === wall && m.link).map(m => `${LOOK[m.type][0].split(',')[0]} around x ${Math.round(m.x / len * 100)} to ${Math.round((m.x + m.w) / len * 100)}`);
   return `This is ONE wall of a ${C.ROOMS[v.type]} in an Indian home, straightened to face you, inside a white margin. Left edge of the wall = left corner, right edge = right corner, top = ceiling, bottom = floor. A thin pink grid is drawn over the wall. The black numbers in the top and bottom margins are x from 0 to 100, the numbers in the side margins are y from 0 at the ceiling to 100 at the floor. Read every position from this grid.
 The wall is about ${(len / C.FT).toFixed(1)} ft wide and ${(v.H / C.FT).toFixed(1)} ft high, so 10 grid steps are ${(len / C.FT / 10).toFixed(1)} ft across and ${(v.H / C.FT / 10).toFixed(1)} ft down. Use this to check that sizes make sense: a door is about 7 ft high, a switch board about 4 ft above the floor.
 ${beyond.length ? `Behind this wall: ${beyond.join(', ')}.` : 'Behind this wall is probably the outside.'}${exp.length ? ` The house plan expects ${exp.join('; ')}. Report what you see, even if it differs.` : ''}
@@ -41,7 +41,7 @@ box in grid numbers. sure: 0 to 100. saw: at most 8 plain words on what you saw,
 }
 // Grid numbers to metres, with a reason whenever something does not add up.
 export function readItems(v, wall, a) {
-  const len = C.wallLen(v, wall), ok = C.marksFor(v.type), out = [];
+  const len = C.wallLen(v, wall), ok = C.marksFor(v.type).filter(t => LOOK[t]), out = [];
   for (const it of Array.isArray(a?.items) ? a.items.slice(0, 30) : []) {
     if (!it || !ok.includes(it.type) || !Array.isArray(it.box) || it.box.length !== 4 || !it.box.every(fin)) continue;
     const [l, t, r, b] = it.box.map(n => clamp(n, 0, 100) / 100); if (r - l < .004 || b - t < .004) continue;

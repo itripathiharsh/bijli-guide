@@ -19,7 +19,7 @@ test('no Hindi in English letters is left', () => {
   const old = /\b(nahi|hai|hain|karo|dabao|kamr[ae]|deewar|darwaz[ae]|khidki|aur|mein|taraf|upar|neeche|saaman|naksha|ghar|jodo|hatao|lagao|bhai|abhi|phir|dekho|kon[ae]|wapas|baaki|jaancho|sahi|paani|chulh[ae]|pankh[ae]|seedhi|manzil|jagah|naap|unchai|sadak|kaam|haan|yeh|yahan|kya|sirf|raasta|ke|ki|ka|se|kaali|hari|lal|pankha)\b/i;
   for (const [f, en, hi] of pairs) for (const s of [en, hi]) assert.ok(!old.test(plain(s)), f + ': ' + s);
   for (const f of readdirSync(dir)) for (const m of readFileSync(new URL(f, dir), 'utf8').matchAll(/'([a-z][a-z ]+)'/g)) assert.ok(!old.test(m[1]), f + ': ' + m[1]);
-  for (const [f, en, hi] of pairs) for (const w of plain(hi).match(/[A-Za-z]{2,}/g) || []) assert.ok(/^(AC|MB|MCB|RCCB|RCC|DB|TV|RO|DP|IP|HDMI|JPG|PNG|BHK|Claude|sq|mm|cm|mA|kW)$/.test(w), f + ': "' + w + '" in ' + hi);
+  for (const [f, en, hi] of pairs) for (const w of plain(hi).match(/[A-Za-z]{2,}/g) || []) assert.ok(/^(AC|MB|MCB|RCCB|RCC|DB|TV|RO|DP|IP|HDMI|JPG|PNG|BHK|OTG|Claude|LED|CCTV|SPD|LPG|PIN|PDF|sq|mm|cm|mA|kW)$/.test(w), f + ': "' + w + '" in ' + hi);
 });
 test('no half-built text reaches the screen', () => { for (const l of ['en', 'hi']) { setLang(l); assert.ok(!/object Object|undefined|\{\d\}/.test(JSON.stringify([KNOW, COLORS, C.STD, C.MARKS, C.ROOMS, H.TESTS, H.TEMPLATES]))); } setLang('en'); });
 test('tables, names and room titles follow the language, and an approval survives the change', () => {

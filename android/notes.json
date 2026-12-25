@@ -1,4 +1,18 @@
 {
-  "en": ["The app now finds new versions faster on slow or partly blocked internet connections."],
-  "hi": ["धीमे या आंशिक रूप से रुके हुए इंटरनेट पर भी ऐप अब नया वर्ज़न जल्दी ढूँढ लेता है।"]
+  "en": [
+    "Full buying list with pipe sizes. Enter your own rates once and make a quotation as PDF.",
+    "Switch map for every board: which switch runs which light or fan. Change the order with one tap.",
+    "Send the house to workers. Their ticks, photos and site changes are added to the same house when their file comes back.",
+    "Check before the slab is cast, meter readings, and a handover file for the owner.",
+    "The app suggests lights and fans for each room. Change the number, drag them on the plan or in 3D, and the wiring follows.",
+    "House checklist, supervisor PIN, main line from meter to DB, and new items for the rooms."
+  ],
+  "hi": [
+    "पाइप के साइज़ के साथ पूरी ख़रीद सूची। अपने रेट एक बार लिखें और PDF में कोटेशन बनाएँ।",
+    "हर बोर्ड का स्विच मैप: कौन सा स्विच किस लाइट या पंखे का है। क्रम एक टैप में बदलें।",
+    "घर की फ़ाइल कारीगरों को भेजें। उनकी फ़ाइल वापस आने पर टिक, फ़ोटो और साइट के बदलाव उसी घर में जुड़ जाते हैं।",
+    "छत ढलने से पहले की जाँच, मीटर की रीडिंग और मालिक के लिए हैंडओवर फ़ाइल।",
+    "ऐप हर कमरे के लिए लाइट और पंखे सुझाता है। संख्या बदलें, नक्शे पर या 3D में खिसकाएँ, वायरिंग अपने आप बदलती है।",
+    "घर की चेकलिस्ट, सुपरवाइज़र PIN, मीटर से DB तक मेन लाइन, और कमरों के लिए नया सामान।"
+  ]
 }

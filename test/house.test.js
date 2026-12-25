@@ -51,7 +51,7 @@ test('plan editing: snap, place beside, push on resize, join', () => {
 test('house file is cleaned', () => {
   const h = H.cleanHouse({ id: '"><i>', order: ['a b', 'a b', 5], phase: 9, box: { 0: 'x"' }, tests: { band: true, zz: true } }); assert.equal(h.id, 'i'); assert.deepEqual(h.order, ['ab', '5']); assert.equal(h.phase, 0); assert.equal(h.box[0], 'x'); assert.deepEqual(h.tests, { band: true }); assert.equal(H.cleanHouse(4), null);
 });
-test('every item has its details', () => { for (const k in C.STD) { const x = KNOW[k]; assert.ok(x && x.what && x.bring.length && x.how.length && x.check.length, k); } assert.ok(boardParts([{ placed: true, key: 'fan' }, { placed: true, key: 'light' }]).box >= 7); });
+test('every item has its details', () => { for (const k in C.STD) { const x = KNOW[k]; assert.ok(x && x.what && x.bring.length && x.how.length && x.check.length, k); } assert.ok(boardParts([{ placed: true, key: 'fan' }, { placed: true, key: 'light' }]).box[0] >= 7); });
 
 test('photo step 1: broken corners and bad photos are refused with a reason', () => {
   const ok = { wall: true, corners: [[.1, .1], [.9, .1], [.9, .9], [.1, .9]], seen: [true, true, false, true], problem: 'none' }; assert.equal(Scan.readCorners(ok).unsure, 1); assert.ok(Scan.readCorners(ok).ok);

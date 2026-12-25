@@ -6,7 +6,7 @@ const { GAP } = H, r3 = x => Math.round(x * 1000) / 1000, HUB = ['hall', 'passag
 // How well a room is reached from another. Low is good; 50 means nobody should have to walk through there.
 const TIE = {
   bedroom: { passage: .4, hall: 1, dining: 1.4, stairs: 1.6, study: 8, bedroom: 13, kitchen: 13 }, kitchen: { dining: .4, hall: .8, passage: 1, stairs: 3, store: 9, bedroom: 14 },
-  bathroom: { passage: .5, hall: 1.2, dining: 2, bedroom: 8, stairs: 2, study: 3, balcony: 5, kitchen: 7 }, balcony: { hall: .8, bedroom: .8, dining: 1.5, kitchen: 1.2, passage: 1.5, study: 1.5, stairs: 3 },
+  bathroom: { passage: .5, hall: 1.2, dining: 2, bedroom: 8, stairs: 2, study: 3, balcony: 9, kitchen: 12 }, balcony: { hall: .8, bedroom: .8, dining: 1.5, kitchen: 1.2, passage: 1.5, study: 1.5, stairs: 3 },
   store: { kitchen: .7, passage: .7, hall: 1.4, dining: 1.4, stairs: .8, balcony: 2, bedroom: 4 }, pooja: { hall: .7, passage: .7, dining: .8, kitchen: 2, stairs: 2, bedroom: 4 },
   study: { hall: .8, passage: .6, dining: 1.4, stairs: 1.4, bedroom: 3 }, dining: { hall: .3, passage: .8, kitchen: 1.2, stairs: 1.5 }, passage: { hall: .3, dining: .6, stairs: .4, passage: .4, kitchen: 4 }, stairs: { hall: .5, passage: .4, dining: 1, balcony: 3 }, hall: { passage: .4, hall: .6, dining: .6, stairs: .5 },
 };
@@ -31,10 +31,14 @@ function route(put, near) {
 const hull = put => { const x = Math.min(...put.map(o => o.x)), z = Math.min(...put.map(o => o.z)); return (Math.max(...put.map(o => o.x + o.L)) - x + GAP) * (Math.max(...put.map(o => o.z + o.W)) - z + GAP); };
 const lines = v => { v.sort((a, b) => a - b); return v.reduce((n, a, i) => n + (!i || a - v[i - 1] > .2), 0); };
 const waste = put => hull(put) - put.reduce((t, o) => t + (o.L + GAP) * (o.W + GAP), 0);
-function shape(put, front) {
-  const hall = put.find(o => o.type === 'hall') || put[0], wide = front % 2 ? 'W' : 'L', at = front % 2 ? 'z' : 'x', before = put.filter(o => o !== hall && (front === 2 ? o.z > hall.z : front === 0 ? o.z < hall.z : front === 1 ? o.x > hall.x : o.x < hall.x) && o[at] < hall[at] + hall[wide] && hall[at] < o[at] + o[wide]); let free = 0;
+// Rooms that stand between the main room and the road, when they leave no wall for the main door.
+function blockers(put, front) {
+  const hall = put.find(o => o.type === 'hall') || put.find(o => HUB.includes(o.type)) || put[0]; if (!hall || hall.floor > 0) return []; const wide = front % 2 ? 'W' : 'L', at = front % 2 ? 'z' : 'x', before = put.filter(o => o !== hall && (front === 2 ? o.z > hall.z : front === 0 ? o.z < hall.z : front === 1 ? o.x > hall.x : o.x < hall.x) && o[at] < hall[at] + hall[wide] && hall[at] < o[at] + o[wide]); let free = 0;
   for (let u = hall[at], run = 0; u < hall[at] + hall[wide]; u += .1) { run = before.some(o => u > o[at] - GAP && u < o[at] + o[wide] + GAP) ? 0 : run + .1; free = Math.max(free, run); }
-  return waste(put) * .45 + (lines(put.flatMap(o => [o.x, o.x + o.L + GAP])) + lines(put.flatMap(o => [o.z, o.z + o.W + GAP]))) * .55 + (hall.floor === 0 && free < 1.6 ? 25 : 0);
+  return free < 1.6 ? before.map(o => o.id) : [];
+}
+function shape(put, blocked) {
+  return waste(put) * .45 + (lines(put.flatMap(o => [o.x, o.x + o.L + GAP])) + lines(put.flatMap(o => [o.z, o.z + o.W + GAP]))) * .55 + (blocked.length ? 60 : 0);
 }
 
 // One floor. Returns placed rooms and the ones that found no place.
@@ -43,7 +47,7 @@ export function arrange(pts, items, { front = 2, seed = 1, tries = 160, fixed = 
   const X = [], Z = []; pts.forEach((_, i) => { const e = edge(pts, i); if (Math.abs(e.dx) < .02) X.push(e.a[0]); if (Math.abs(e.dz) < .02) Z.push(e.a[1]); });
   const gx = [], gz = []; if (slant) { for (let x = b.x + GAP; x < b.x + b.L; x += .45) gx.push(r3(x)); for (let z = b.z + GAP; z < b.z + b.W; z += .45) gz.push(r3(z)); }
   const start = items.find(i => i.type === 'hall') || items.find(i => HUB.includes(i.type)) || [...items].sort((p, q) => q.L * q.W - p.L * p.W)[0];
-  const memo = new Map(), air = new Map(), fits = c => { const k = `${c.x}|${c.z}|${c.L}|${c.W}`; if (!memo.has(k)) memo.set(k, inside(pts, c)); return memo.get(k); };
+  const loose = new Set(items.map(i => i.id)), memo = new Map(), air = new Map(), fits = c => { const k = `${c.x}|${c.z}|${c.L}|${c.W}`; if (!memo.has(k)) memo.set(k, inside(pts, c)); return memo.get(k); };
   // What lies just outside each side of a rectangle: share touching the plot line or a room, share open to the sky, thin useless strips.
   const around = (c, put) => {
     let touch = 0, open = 0, strip = 0, i = 0; const key = `${c.x}|${c.z}|${c.L}|${c.W}`; let land = air.get(key); if (!land) air.set(key, land = []);
@@ -55,15 +59,18 @@ export function arrange(pts, items, { front = 2, seed = 1, tries = 160, fixed = 
     return { touch, open, strip };
   };
   const frontOf = c => (front === 2 ? c.z + c.W : front === 0 ? -c.z : front === 1 ? c.x + c.L : -c.x), F = { 2: b.z + b.W, 0: -b.z, 1: b.x + b.L, 3: -b.x }[front];
-  let best = null; if (slant) tries = Math.ceil(tries * .45);
+  let best = null, cur = null, from = 0; if (slant) tries = Math.ceil(tries * .45);
   const t0 = Date.now(), wrong = () => best.left.length || best.wrong.length;
-  for (let t = 0; t < tries || (t < tries * 5 && wrong()); t++) {
+  for (let t = 0; t < tries || (t < tries * 14 && wrong()); t++) {
     // A slow phone still answers quickly, but gets extra time while rooms are left over or are reached through the wrong room.
     const gone = (Date.now() - t0) / ms; if (best && gone > (wrong() ? 2 : 1)) break;
+    // Still a room in the wrong place after a full round: begin again from nothing, and keep the best of all rounds.
+    if (best && wrong() && t - from >= tries) { cur = null; from = t; }
     // First a few fresh starts; then the best one is improved by lifting some rooms out and placing them again.
-    const share = .2 + rnd() * .45, lift = best && Math.max(t / tries, gone) > .2 && !(t > tries && rnd() < .35) ? new Set(items.filter(() => rnd() < share).map(i => i.id)) : null; if (lift) for (const i of [...best.left.map(o => o.id), ...best.wrong]) if (i !== start?.id) lift.add(i); if (lift && !lift.size) continue;
-    const put = lift ? best.put.filter(p => !lift.has(p.id)) : fixed.map(f => ({ ...f })), left = [], rank = i => (i === start ? -9 : i.type === 'passage' ? 1 : i.type === 'bathroom' && !near.has(i.id) ? .6 : i.type === 'dining' ? 1.5 : near.has(i.id) && !fixed.some(f => f.id === near.get(i.id)) ? 5 : ['balcony', 'store', 'pooja'].includes(i.type) ? 4 : 2) + rnd() * 2.4 - Math.min(1, i.L * i.W / 30);
-    const queue = (lift ? items.filter(i => lift.has(i.id)) : items).map(i => [rank(i), i]).sort((p, q) => p[0] - q[0]).map(q => q[1]); 
+    const amiss = cur && (cur.left.length || cur.wrong.length) ? new Set([...cur.left.map(o => o.id), ...cur.wrong]) : null, share = .2 + rnd() * (amiss ? .8 : .45), lift = cur && Math.max((t - from) / tries, from ? 0 : gone) > .2 ? new Set(items.filter(() => rnd() < share).map(i => i.id)) : null; if (lift) for (const i of amiss || []) if (i !== start?.id && loose.has(i)) lift.add(i);       // rooms that must stay where they are are never lifted
+     if (lift && !lift.size) continue;
+    const put = lift ? cur.put.filter(p => !lift.has(p.id)) : fixed.map(f => ({ ...f })), left = [], rank = i => (i === start ? -9 : i.type === 'passage' ? 1 : i.type === 'bathroom' && !near.has(i.id) ? .6 : i.type === 'dining' ? 1.5 : near.has(i.id) && !fixed.some(f => f.id === near.get(i.id)) ? 5 : ['balcony', 'store', 'pooja'].includes(i.type) ? 4 : 2) + rnd() * 2.4 - Math.min(1, i.L * i.W / 30);
+    const queue = (lift ? items.filter(i => lift.has(i.id)) : items).map(i => [rank(i) - (lift && amiss?.has(i.id) ? rnd() * 7 : 0), i]).sort((p, q) => p[0] - q[0]).map(q => q[1]); 
     for (let round = 0, todo = queue; todo.length && round < 2; round++) {
       const again = [];
       for (const it of todo) {
@@ -72,12 +79,13 @@ export function arrange(pts, items, { front = 2, seed = 1, tries = 160, fixed = 
         const spot = { x: 0, z: 0, L: 0, W: 0 };
         for (const [L, W] of Math.abs(it.L - it.W) < .05 ? [[it.L, it.W]] : [[it.L, it.W], [it.W, it.L]]) {
           const xs = new Set(gx), zs = new Set(gz); for (const x of X) { xs.add(r3(x + GAP)); xs.add(r3(x - GAP - L)); } for (const z of Z) { zs.add(r3(z + GAP)); zs.add(r3(z - GAP - W)); }
+          if (it === start) for (let k = 1; k < 8; k++) (front % 2 ? zs : xs).add(r3(front % 2 ? b.z + GAP + (b.W - W - 2 * GAP) * k / 8 : b.x + GAP + (b.L - L - 2 * GAP) * k / 8));       // the main room may stand anywhere along the road
           for (const o of put) { for (const x of [o.x + o.L + GAP, o.x - GAP - L, o.x, o.x + o.L - L]) xs.add(r3(x)); for (const z of [o.z + o.W + GAP, o.z - GAP - W, o.z, o.z + o.W - W]) zs.add(r3(z)); }
           for (const x of xs) for (const z of zs) {
             // Cheapest questions first: free of other rooms, joined to a good one, then the plot line.
             spot.x = x; spot.z = z; spot.L = L; spot.W = W; let free = true, link = n ? 99 : 0; for (let i = 0; i < n; i++) if (hit(put[i], spot)) { free = false; break; } if (!free) continue;
             for (let i = 0; i < n; i++) if (ties[i] < link && contact(put[i], spot) >= MIN) link = ties[i]; if (link >= 40) continue;
-            const base = link * 1.1 + (it === start ? Math.abs(F - frontOf(spot)) * 1.5 : 0) + (it.type === 'stairs' ? Math.abs(F - frontOf(spot)) * .15 : 0) + rnd() * .9; const grow = n ? ((Math.max(x1, x + L) - Math.min(x0, x) + GAP) * (Math.max(z1, z + W) - Math.min(z0, z) + GAP) - H0) * .16 : 0; if (top && base + grow - 3 >= top.cost) continue; if (!fits(spot)) continue; const c = { ...it, x, z, L, W };
+            const base = link * 1.1 + (it === start ? Math.abs(F - frontOf(spot)) * 1.5 : 0) + (it.type === 'stairs' ? Math.abs(F - frontOf(spot)) * .15 : 0) + rnd() * (it === start && t % 2 ? 6 : .9); const grow = n ? ((Math.max(x1, x + L) - Math.min(x0, x) + GAP) * (Math.max(z1, z + W) - Math.min(z0, z) + GAP) - H0) * .16 : 0; if (top && base + grow - 3 >= top.cost) continue; if (!fits(spot)) continue; const c = { ...it, x, z, L, W };
             const a = around(c, put), ring = 2 * (L + W), sky = it.type === 'balcony' ? 5 : ['bedroom', 'kitchen', 'hall'].includes(it.type) ? 1.6 : it.type === 'bathroom' ? .6 : 0;
             const cost = base + grow - a.touch / ring * 3 + a.strip * .9 + (a.open < 1 ? sky : 0);
             if (!top || cost < top.cost) top = { cost, c, link };
@@ -88,9 +96,9 @@ export function arrange(pts, items, { front = 2, seed = 1, tries = 160, fixed = 
       todo = again; if (round) left.push(...again); else if (again.length === queue.length) { left.push(...again); break; }
     }
     // The finished floor is judged again, now that every neighbour is known.
-    let bad = left.reduce((q, i) => q + 60 + i.L * i.W, 0) + 0; const way = put.length ? route(put, near) : { sum: 0, bad: [] }; if (put.length) bad += way.sum * 1.5 + shape(put, front);
+    let bad = left.reduce((q, i) => q + 60 + i.L * i.W, 0) + 0; const way = put.length ? route(put, near) : { sum: 0, bad: [] }, blocked = blockers(put, front); if (put.length) bad += way.sum * 1.5 + shape(put, blocked);
     for (const c of put) { const a = around(c, put); bad += a.strip * .8 - a.touch / (2 * (c.L + c.W)) * 2; if (a.open < 1) bad += { balcony: 12, bedroom: 4, kitchen: 3, hall: 3, study: 2, bathroom: 1 }[c.type] || 0; const m = near.get(c.id), mate = m && put.find(o => o.id === m); if (mate && contact(mate, c) < MIN) bad += 8; }
-    if (!best || bad < best.bad) best = { bad, put, left, wrong: way.bad };
+    const now = { bad, put, left, wrong: [...way.bad, ...blocked].filter(i => loose.has(i)) }; if (!cur || bad < cur.bad) cur = now; if (!best || bad < best.bad) best = now;
   }
   return best || { bad: 0, put: [], left: [] };
 }
@@ -153,7 +161,7 @@ export function build(h, old = new Map(), { shrink = false, tries = 160, hold = 
     }
     out = { put, left, scale }; if (!left.length) break;
   }
-  const b = box(pts), fresh = new Set(), stayed = new Set(), make = (p, x, z) => { let r = old.get(p.id); if (r && r.type === p.type) { r = structuredClone(r); const stay = hold.has(p.id); r.marks = r.marks.filter(m => !m.auto && (stay || !C.isWay(m))); if (!stay && Math.abs(p.L - p.W) > .05 && Math.abs(r.L - r.W) > .05 && p.L > p.W !== r.L > r.W) H.rotate(r); Object.assign(r, { x, z, floor: p.floor, name: p.name }); H.reshape(r, { L: p.L, W: p.W }); if (r.marks.some(m => m.type === 'window')) stayed.add(r.id); } else r = C.newRoom({ id: p.id, type: p.type, name: p.name, x, z, L: p.L, W: p.W, floor: p.floor, ac: 0, geyser: false }); fresh.add(r.id); return r; };
+  const b = box(pts), fresh = new Set(), stayed = new Set(), make = (p, x, z) => { let r = old.get(p.id); if (r && r.type === p.type) { r = structuredClone(r); const stay = hold.has(p.id); r.marks = r.marks.filter(m => !m.auto && (stay || !C.isWay(m))); if (!stay && Math.abs(p.L - p.W) > .05 && Math.abs(r.L - r.W) > .05 && p.L > p.W !== r.L > r.W) H.rotate(r); Object.assign(r, { x, z, floor: p.floor, name: p.name }); H.reshape(r, { L: p.L, W: p.W }); if (r.marks.some(m => m.type === 'window')) stayed.add(r.id); } else r = C.newRoom({ id: p.id, type: p.type, name: p.name, x, z, L: p.L, W: p.W, floor: p.floor, ac: 0, geyser: false, lit: { n: 'auto', kind: 'light' } }); fresh.add(r.id); return r; };
   let z = b.z; const rooms = [...out.put.map(p => make(p, p.x, p.z)), ...out.left.map(p => { const r = make(p, r3(b.x + b.L + 1), z); z = r3(z + p.W + .6); return r; })], ids = h.want.map(w => w.id); rooms.sort((p, q) => ids.indexOf(p.id) - ids.indexOf(q.id));
   h.order = rooms.map(r => r.id); autoDoors(h, rooms, near); autoWindows(h, rooms, fresh); return { rooms, left: out.left, scale: out.scale };
 }

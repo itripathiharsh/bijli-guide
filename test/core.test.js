@@ -163,3 +163,12 @@ test('general sockets are spread round the room, not side by side', () => {
     } }
   }
 });
+
+test('no value counts as approved before the supervisor approves it, the main DB included', () => {
+  const s = C.newStandard();
+  assert.ok('db' in s);
+  for (const k in s) assert.equal(C.approved(s, k), false, k);
+  s.db.ok = true; assert.equal(C.approved(s, 'db'), true);
+  s.fan.ok = true; assert.equal(C.approved(s, 'fan'), false, 'the switchboard is not approved yet');
+  s.board.ok = true; assert.equal(C.approved(s, 'fan'), true);
+});

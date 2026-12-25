@@ -11,7 +11,7 @@ Android app: `node android/build.mjs` makes BijliGuide.apk and version.json (`--
 New version, so that phones show "Update available":
 1. Raise versionCode and versionName in android/AndroidManifest.xml and write what is new in android/notes.json, in both languages.
 2. Run `node --test` and `node android/build.mjs`.
-3. `gh release create v1.3 BijliGuide.apk version.json --title "Bijli Guide 1.3"` (the name is v + versionName).
+3. `gh release create v1.4 BijliGuide.apk version.json --title "Bijli Guide 1.4"` (the name is v + versionName).
 
 | File | What it does |
 |---|---|
@@ -26,6 +26,11 @@ New version, so that phones show "Update available":
 | js/shape.js | Plot outline: ready shapes, dragging corners, turning a finger line into clean corners |
 | js/layout.js | Fits the wanted rooms into the plot, adds doors and windows |
 | js/advise.js | Which appliances to ask about, where they go, what is missing |
+| js/pipe.js, js/board.js | Conduit sizes and what shares a conduit; the switch map of every board |
+| js/bill.js | Buying list, labour and quotation. Rates are always entered by the electrician |
+| js/site.js | Slab check, site changes, meter readings, joining the work of several phones |
+| js/desk.js | The pages for these, and the sheets for printing or PDF |
+| js/lamps.js, js/need.js, js/water.js, js/pin.js | Lights and fans, house checklist, water pipes, supervisor PIN |
 | js/make.js | The six steps of making a new house |
 | js/app.js | Other screens and dragging |
 | js/lang.js | The two languages |
@@ -41,4 +46,4 @@ How it decides:
 - Photos: corners first, then items read off a grid. Nothing enters the plan until a person ticks it.
 - A tick counts only for the spot and wire it was done with. Any change cancels the owner's yes.
 
-NOT verified against IS 732 or any local code: starting heights, wire sizes, MCB ratings (STD in core.js), and wire capacity, load shares and circuit limits (CAP, SHARE, LIMIT in house.js). A qualified electrician must approve each value in the app.
+NOT verified against IS 732 or any local code: starting heights, wire sizes, MCB ratings (STD in core.js), and wire capacity, load shares and circuit limits (CAP, SHARE, LIMIT in house.js), and wires per conduit (pipe.js). A qualified electrician must approve each value in the app.

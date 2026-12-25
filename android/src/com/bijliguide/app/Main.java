@@ -7,11 +7,15 @@ import android.content.Intent;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.print.PrintAttributes;
+import android.print.PrintManager;
 import android.provider.MediaStore;
 import android.webkit.*;
 import android.widget.Toast;
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Collections;
@@ -19,12 +23,12 @@ import java.util.Collections;
 /** Shows the app's own pages from inside the APK. The pages themselves cannot reach the internet; only Update.java can. */
 public class Main extends Activity {
   static final String HOST = "appassets.androidplatform.net";
-  static final int PICK = 1, SAVE = 2;
+  static final int PICK = 1, SAVE = 2, DARK = 0xff17191b;
   WebView web; Update update; ValueCallback<Uri[]> picked; Uri shot; String toSave;
 
   @Override protected void onCreate(Bundle b) {
     super.onCreate(b);
-    update = new Update(this); web = new WebView(this); web.setBackgroundColor(0xff17191b); setContentView(web);
+    update = new Update(this); web = new WebView(this); web.setBackgroundColor(DARK); setContentView(web);
     WebSettings s = web.getSettings();
     s.setJavaScriptEnabled(true); s.setDomStorageEnabled(true); s.setAllowFileAccess(false); s.setAllowContentAccess(false); s.setTextZoom(100);
     web.addJavascriptInterface(new Phone(), "BijliPhone");
@@ -36,7 +40,23 @@ public class Main extends Activity {
     web.setWebChromeClient(new WebChromeClient() {
       @Override public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams p) { return choose(cb, p); }
     });
-    web.loadUrl("https://" + HOST + "/index.html");
+    web.loadUrl("https://" + HOST + "/index.html"); if (b == null) read(getIntent());
+  }
+
+  /** A house file tapped in a chat or a folder. The page treats it like any chosen file: it is checked, and it asks before anything changes. */
+  static final int LIMIT = 60 << 20; String opened;
+  @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); read(i); }
+  void read(Intent i) {
+    if (i == null || i.getAction() == null || (i.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return;
+    final Uri u = Intent.ACTION_VIEW.equals(i.getAction()) ? i.getData() : Intent.ACTION_SEND.equals(i.getAction()) ? (Uri) i.getParcelableExtra(Intent.EXTRA_STREAM) : null;
+    if (u == null || !"content".equals(u.getScheme())) return;
+    new Thread(() -> {
+      try (InputStream in = getContentResolver().openInputStream(u); ByteArrayOutputStream o = new ByteArrayOutputStream()) {
+        byte[] a = new byte[65536]; for (int n; (n = in.read(a)) > 0; ) { o.write(a, 0, n); if (o.size() > LIMIT) throw new IOException("too big"); }
+        synchronized (Main.this) { opened = o.toString("UTF-8"); }
+        runOnUiThread(() -> web.evaluateJavascript("window.bijliFile&&bijliFile()", null));
+      } catch (Exception e) { runOnUiThread(() -> say(hi ? "फ़ाइल नहीं खुली।" : "The file could not be opened.")); }
+    }).start();
   }
 
   static WebResourceResponse none() { return new WebResourceResponse("text/plain", "utf-8", 404, "Not found", Collections.<String, String>emptyMap(), new ByteArrayInputStream(new byte[0])); }
@@ -90,6 +110,18 @@ public class Main extends Activity {
     @JavascriptInterface public void update(String version, String sha, int size) { update.install(version, sha, size); }
     @JavascriptInterface public void lang(String l) { hi = "hi".equals(l); }
     @JavascriptInterface public void share(final String text) { runOnUiThread(() -> { try { startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), hi ? "रिपोर्ट भेजें" : "Share report")); } catch (Exception e) { say(hi ? "रिपोर्ट नहीं भेजी गई।" : "The report was not sent."); } }); }
+    @JavascriptInterface public String opened() { synchronized (Main.this) { String t = opened; opened = null; return t == null ? "" : t; } }
+    @JavascriptInterface public void print(final String name) { runOnUiThread(() -> { web.setBackgroundColor(0xffffffff); /* or the paper's margins come out dark; onResume sets it back */ try { ((PrintManager) getSystemService(PRINT_SERVICE)).print(name, web.createPrintDocumentAdapter(name), new PrintAttributes.Builder().setMediaSize(PrintAttributes.MediaSize.ISO_A4).build()); } catch (Exception e) { say(hi ? "प्रिंट नहीं खुला।" : "Printing could not be opened."); } }); }
+    /** Shares a house file, for example in WhatsApp. A copy stays in Downloads, because other apps can only read it from there. */
+    @JavascriptInterface public void send(final String name, final String text) {
+      if (Build.VERSION.SDK_INT < 29) { save(name, text); return; }
+      try {
+        ContentValues v = new ContentValues(); v.put(MediaStore.Downloads.DISPLAY_NAME, name); v.put(MediaStore.Downloads.MIME_TYPE, "application/json");
+        final Uri u = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v); try (OutputStream o = getContentResolver().openOutputStream(u, "wt")) { o.write(text.getBytes(StandardCharsets.UTF_8)); }
+        Intent i = new Intent(Intent.ACTION_SEND).setType("application/json").putExtra(Intent.EXTRA_STREAM, u).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION); i.setClipData(ClipData.newRawUri(name, u));
+        runOnUiThread(() -> { try { startActivity(Intent.createChooser(i, hi ? "घर की फ़ाइल भेजें" : "Send house file")); } catch (Exception e) { say(hi ? "फ़ाइल डाउनलोड में सेव है।" : "The file is saved in Downloads."); } });
+      } catch (Exception e) { save(name, text); }
+    }
     @JavascriptInterface public void save(final String name, final String text) {
       runOnUiThread(() -> { toSave = text; try { startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/json").putExtra(Intent.EXTRA_TITLE, name), SAVE); } catch (Exception e) { say(hi ? "सेव नहीं हुआ।" : "Not saved."); } });
     }
@@ -97,6 +129,6 @@ public class Main extends Activity {
 
   @Override public void onBackPressed() { web.evaluateJavascript("!!(window.bijliBack && bijliBack())", r -> { if (!"true".equals(r)) moveTaskToBack(true); }); }
   @Override protected void onPause() { super.onPause(); web.onPause(); }
-  @Override protected void onResume() { super.onResume(); web.onResume(); }
+  @Override protected void onResume() { super.onResume(); web.setBackgroundColor(DARK); web.onResume(); }
   @Override protected void onDestroy() { web.destroy(); super.onDestroy(); }
 }

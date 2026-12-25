@@ -61,7 +61,7 @@ test('appliances: everything asked for finds a sensible free place, and dragging
   A.moveTo(hall, sofa, .1, hall.W / 2); assert.equal(sofa.wall, 3); assert.equal(sofa.off, undefined); assert.equal(C.spotProblem({ ...hall, marks: [{ ...sofa, off: 1 }] }, 'sock6', 3, sofa.x + .5, .3), null, 'wall behind a free sofa is usable');
 });
 test('suggestions: empty rooms are told what they lack; a full 2 BHK then plans without errors', () => {
-  const h = H.newHouse({ plot: plot('rect', 34, 42), want: BHK2() }), { rooms } = Y.build(h), say = r => A.advise(H.planHouse(h, rooms, std()).V.get(r.id), r, std(), A.houseLack(rooms)), ids = r => say(r).filter(a => a.kind === 'item').map(a => a.id);
+  const h = H.newHouse({ plot: plot('rect', 34, 42), want: BHK2() }), { rooms } = Y.build(h), say = r => A.advise(H.planHouse(h, rooms, std()).V.get(r.id), r, std(), A.houseLack(rooms)), ids = r => say(r).filter(a => a.kind === 'item' && a.level !== 'idea').map(a => a.id);
   assert.ok(['counter', 'sink', 'hob', 'fridge'].every(k => ids(rooms[1]).includes(k))); assert.ok(ids(rooms[4]).includes('shower') && ids(rooms[4]).includes('geyser')); assert.ok(ids(rooms[2]).includes('bed') && ids(rooms[2]).includes('ac'));
   for (const r of rooms) { for (const k of ids(r)) if (k === 'ac') r.ac = 1.5; else if (k === 'geyser') r.geyser = true; else { const m = A.autoPlace(H.views(h, rooms).V.get(r.id), k); if (m) r.marks.push(m); } }
   assert.deepEqual(rooms.flatMap(ids).filter(k => k !== 'window'), []); const p = H.planHouse(h, rooms, std()); assert.deepEqual(p.issues.filter(i => i.level === 'error').map(i => `${p.V.get(i.room).title}: ${i.text}`), []);
@@ -82,7 +82,7 @@ test('30 houses furnished by the app: nearly every electrical point finds a lega
 test('kitchens and bedrooms open from the hall side, also on a slow phone; if not, the app says so', () => {
   let wrong = 0, n = 0; for (const [w, d] of [[30, 40], [35, 45], [28, 50], [40, 35]]) for (let seed = 1; seed <= 4; seed++) {
     const h = H.newHouse({ plot: plot('rect', w, d, 2), want: [...BHK2(), ...want(['balcony', 10, 4])].map((o, i) => ({ ...o, id: 'r' + i })), seed }), { rooms } = Y.build(h, new Map(), { ms: 700 }), p = H.planHouse(h, rooms, std()); n++;
-    for (const r of rooms) { const v = p.V.get(r.id), t = p.V.get(v.parent)?.type; if ((r.type === 'kitchen' && t === 'bedroom') || (r.type === 'bedroom' && ['bedroom', 'kitchen'].includes(t))) { wrong++; assert.ok(p.issues.some(i => i.room === r.id && /raasta/.test(i.text)), 'said openly'); } }
+    for (const r of rooms) { const v = p.V.get(r.id), t = p.V.get(v.parent)?.type; if ((r.type === 'kitchen' && t === 'bedroom') || (r.type === 'bedroom' && ['bedroom', 'kitchen'].includes(t))) { wrong++; assert.ok(p.issues.some(i => i.room === r.id && /reached through/.test(i.text)), 'said openly'); } }
   }
   console.log(`way in: ${wrong} wrong in ${n} houses`); assert.ok(wrong <= 2);
 });
